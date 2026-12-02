@@ -30,7 +30,12 @@ module.exports = {
   makers: [
     {name: '@electron-forge/maker-squirrel', platforms: ['win32'], config: {}},
     {name: '@electron-forge/maker-zip', platforms: ['darwin'], config: {}},
-    {name: '@electron-forge/maker-deb', platforms: ['linux'], config: {options: linuxOptions}},
-    {name: '@electron-forge/maker-rpm', platforms: ['linux'], config: {options: linuxOptions}},
+    {name: '@electron-forge/maker-deb', platforms: ['linux'], config: {options: {...linuxOptions, depends: ['mpv']}}},
+    {
+      name: '@electron-forge/maker-rpm',
+      platforms: ['linux'],
+      // RPM requires a License tag. The project has not declared its own license.
+      config: {options: {...linuxOptions, requires: ['mpv'], license: 'NOASSERTION'}},
+    },
   ],
 };
