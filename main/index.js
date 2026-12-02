@@ -29,7 +29,7 @@ const ready = {
 			port: startPort
 		})
 		.then((availablePort) => {
-			server = expressApp.listen(availablePort, function(){
+			server = expressApp.listen(availablePort, '127.0.0.1', function(){
 				console.log("Nimos is listening to PORT:" + server.address().port);
 				//オープンソースソフトウェアライセンス
 				console.log("このアプリケーションにはオープンソースの成果物が含まれています。\nライセンスはhttp://localhost:"+server.address().port+"/opensorcelicensesより確認可能です。");
@@ -191,7 +191,7 @@ function generateMainWindow() {
 		}
 	]));
 	
-	mainWindow.loadURL("http://localhost:"+ready.port)
+	mainWindow.loadURL("http://127.0.0.1:"+server.address().port)
 	}
 	app.whenReady().then(() => {
 		createWindow()
