@@ -1,33 +1,30 @@
+name: Release published
+
 on:
   release:
-    types:
-    - published
+    types: [published]
 
-name: Release published
+permissions: {}
+
 jobs:
-  publish:
-    name: notification to discord via slack format
+  notify:
     runs-on: ubuntu-latest
     steps:
-    - id: get_release_note
-      name: echo release note
-      run: |
-        # 改行コードをエスケープする
-        release_body='${{ github.event.release.body }}'
-        release_body=${release_body//$'\r\n'/\\n}
-        release_body=${release_body//$'\n'/\\n}
-        echo "::set-output name=body::$release_body"
-    - name: Send GitHub Action trigger data to discord workflow
-      id: slack_notification
-      uses: slackapi/slack-github-action@v1.16.0
-      with:
-        payload: |
-          {
-            "text":
-             ":writing_hand: ビルド結果: ${{ job.status }}\n
-            ${{ github.event.release.html_url }}\n
-            ```${{ steps.get_release_note.outputs.body }}```"
-          }
-      env:
-          SLACK_WEBHOOK_TYPE: INCOMING_WEBHOOK
-          SLACK_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}/slack
+      - name: Send release notification to Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const { release } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+          const header = `Nimos をリリースしました。\n${release.html_url}`;
+          const message = release.body ? `${header}\n\n${release.body}` : header;
+          const content = message.length <= 2000 ? message : message.slice(0, 1999) + '…';
+          const response = await fetch(process.env.DISCORD_WEBHOOK_URL, {
+            method: 'POST',
+            redirect: 'error',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ content, allowed_mentions: { parse: [] } })
+          });
+          if (!response.ok) throw new Error(`Discord returned HTTP ${response.status}`);
+          NODE
