@@ -1,40 +1,86 @@
-name: build
+name: Build
+
 on:
   push:
-    branches:
-      - master      
+    branches: [master]
+  pull_request:
+    branches: [develop, master]
+
+permissions:
+  contents: read
 
 jobs:
   mac:
-    name: mac-build
+    name: Test and package macOS
     runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: main
+    outputs:
+      version: ${{ steps.package.outputs.version }}
     steps:
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 20
-      - run: |
-          npm i -g npm-license-generator 
-          git clone https://github.com/hiyok0/Nimos.git
-          cd Nimos/main
-          npm ci
-          npm-license-generator --template ../template.hbs --package-lock --out-path ./html/static/opensorcelicenses/index.html
-          npm run makeEachArch
-          echo nimosVer=$(node -e 'console.log(require("./package.json").version)') >> $GITHUB_ENV
-          echo commitMessage=$(git log --oneline --pretty=format:%s | head -n 1) >> $GITHUB_ENV
-          mv out/make/zip/darwin/x64/Nimos-darwin-x64-*.zip out/make/zip/darwin/x64/Nimos.zip
-      - uses: actions/upload-artifact@v4
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          name: Nimos_v${{ env.nimosVer }}.zip
-          path: Nimos/main/out/make/zip/darwin/x64/Nimos.zip
-      
-      - uses: softprops/action-gh-release@v2
-        if: startsWith(env.commitMessage, 'Release:')
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
+      - run: node scripts/smoke-electron.js
+      - run: npm run licenses:generate
+      - run: npm run makeEachArch
+      - id: package
+        name: Collect both architecture packages
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][A-Za-z0-9.+-]+)?$ ]]
+          mkdir -p "$RUNNER_TEMP/packages"
+          for arch in x64 arm64; do
+            name="Nimos-darwin-$arch-$version.zip"
+            unzip -tq "out/make/zip/darwin/$arch/$name"
+            cp "out/make/zip/darwin/$arch/$name" "$RUNNER_TEMP/packages/$name"
+          done
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          draft: true
-          prerelease: true
-          files: Nimos/main/out/make/zip/darwin/x64/Nimos.zip
-          name: "Release: ${{ env.nimosVer }}"
-          tag_name: "v${{ env.nimosVer }}"
-          repository: hiyok0/Nimos
-          token: ${{ secrets.GITHUB_TOKEN }}
-          generate_release_notes: false
+          name: Nimos-macOS
+          path: ${{ runner.temp }}/packages/*.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  draft:
+    name: Draft release
+    needs: mac
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release:')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: draft-${{ needs.mac.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Nimos-macOS
+          path: packages
+      - name: Attach packages to the draft for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.mac.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          files=("packages/Nimos-darwin-x64-$VERSION.zip" "packages/Nimos-darwin-arm64-$VERSION.zip")
+          refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag")
+          if jq -e --arg ref "refs/tags/$tag" 'any(.[]; .ref == $ref)' <<< "$refs" > /dev/null; then
+            tagged_sha=$(gh api "repos/$GH_REPO/commits/$tag" --jq '.sha')
+            [[ "$tagged_sha" == "$GITHUB_SHA" ]]
+          fi
+          if current=$(gh release view "$tag" --json isDraft,targetCommitish); then
+            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' <<< "$current" > /dev/null
+            gh release upload "$tag" "${files[@]}" --clobber
+          else
+            gh release create "$tag" "${files[@]}" --target "$GITHUB_SHA" \
+              --draft --prerelease --title "Release: $VERSION" --notes ""
+          fi
