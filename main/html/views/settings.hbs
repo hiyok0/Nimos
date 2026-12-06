@@ -7,7 +7,7 @@
   <style>
     #settingsForm { max-width: 38rem; }
     #settingsForm label.field { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(7rem, 1fr); gap: 1rem; align-items: center; margin: .6rem 0; }
-    #settingsForm input { min-width: 0; }
+    #settingsForm input, #settingsForm select { min-width: 0; }
     #settingsForm fieldset { min-width: 0; margin: .8rem 0; }
   </style>
 </head>
@@ -21,6 +21,11 @@
       <p>バージョン <span id="appVersion"></span></p>
       <label class="field">待受ポート（次回起動時に反映）<input id="port" type="number" min="1024" max="65535" required></label>
       <label class="field">再生間隔（ms）<input id="playbackInterval" type="number" min="20" max="60000" required></label>
+      <label class="field">再生デバイス<select id="audioDevice" aria-describedby="audioDeviceStatus">
+        <option value="auto">自動選択（既定）</option>
+      </select></label>
+      <button id="refreshAudioDevices" type="button">再生デバイスを再検索</button>
+      <p id="audioDeviceStatus" role="status"></p>
     </fieldset>
     <fieldset>
       <legend>VOICEVOX ENGINE</legend>

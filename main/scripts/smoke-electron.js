@@ -44,10 +44,16 @@ async function runDesktop() {
     await waitFor("document.querySelector('#speakerList option') !== null");
     assert.equal(await evaluate("document.querySelector('#settingsForm').hidden"), false);
     assert.equal(await evaluate("document.querySelector('#enginePort').valueAsNumber"), settings.voicevox.port);
+    await waitFor("!document.querySelector('#refreshAudioDevices').disabled");
+    const audioDevice = await evaluate(`(() => {
+      const menu = document.querySelector('#audioDevice');
+      menu.selectedIndex = menu.options.length > 1 ? 1 : 0;
+      return menu.value;
+    })()`);
     await evaluate("document.querySelector('#playbackInterval').value = 650; document.querySelector('#settingsForm').requestSubmit();");
     await waitFor("document.querySelector('#status').textContent === '設定を保存しました。'");
-    assert.equal((await store.load()).playing.intervalTime, 650);
-    console.log('Electron の画面表示、話者一覧、設定の保存を確認しました。');
+    assert.deepEqual((await store.load()).playing, {intervalTime: 650, audioDevice});
+    console.log(`Electron の画面表示、話者一覧、設定の保存を確認しました（再生デバイス: ${audioDevice}）。`);
   } finally {
     engine.close();
     engine.closeAllConnections();

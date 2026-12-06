@@ -7,6 +7,7 @@ if (process.isMainFrame && appOrigin && location.origin === appOrigin && locatio
   contextBridge.exposeInMainWorld('nimosSettings', {
     read: () => ipcRenderer.invoke('nimos:settings:read'),
     speakers: () => ipcRenderer.invoke('nimos:settings:speakers'),
+    audioDevices: () => ipcRenderer.invoke('nimos:settings:audio-devices'),
     save: settings => ipcRenderer.invoke('nimos:settings:save', settings),
   });
 }

@@ -7,6 +7,7 @@ const optionFields = ['speedScale', 'pitchScale', 'intonationScale', 'volumeScal
 function showValues({port, playing, voicevox}) {
   byId('port').value = port;
   byId('playbackInterval').value = playing.intervalTime;
+  showAudioDevices([], playing.audioDevice);
   byId('engineHost').value = voicevox.address;
   byId('enginePort').value = voicevox.port;
   byId('speaker').value = voicevox.speaker;
@@ -23,7 +24,7 @@ function readValues() {
   }
   return {
     port: byId('port').valueAsNumber,
-    playing: {intervalTime: byId('playbackInterval').valueAsNumber},
+    playing: {intervalTime: byId('playbackInterval').valueAsNumber, audioDevice: byId('audioDevice').value},
     voicevox: {
       address: byId('engineHost').value,
       port: byId('enginePort').valueAsNumber,
@@ -33,6 +34,36 @@ function readValues() {
       options,
     },
   };
+}
+
+function showAudioDevices(devices, selected) {
+  const menu = byId('audioDevice');
+  menu.replaceChildren(new Option('自動選択（既定）', 'auto'));
+  for (const {id, label} of devices) {
+    const backend = id.split('/', 1)[0];
+    menu.add(new Option(label === id ? label : `${label}（${backend}）`, id));
+  }
+  if (selected !== 'auto' && !devices.some(({id}) => id === selected)) {
+    menu.add(new Option(`${selected}（一覧にありません）`, selected));
+  }
+  menu.value = selected;
+}
+
+async function refreshAudioDevices() {
+  const button = byId('refreshAudioDevices');
+  const status = byId('audioDeviceStatus');
+  if (button.disabled) return;
+  button.disabled = true;
+  status.textContent = 'mpv で再生デバイスを検索中…';
+  try {
+    const devices = await api.audioDevices();
+    showAudioDevices(devices, byId('audioDevice').value);
+    status.textContent = devices.length ? '' : '個別に指定できる再生デバイスが見つかりませんでした。';
+  } catch {
+    status.textContent = '再生デバイス一覧を取得できませんでした。mpv がインストールされているか確認してください。';
+  } finally {
+    button.disabled = false;
+  }
 }
 
 let speakerRequest = 0;
@@ -71,6 +102,8 @@ async function openSettings() {
     status.textContent = '';
     form.hidden = false;
     refreshSpeakers();
+    byId('refreshAudioDevices').addEventListener('click', refreshAudioDevices);
+    refreshAudioDevices();
   } catch {
     status.textContent = '設定を読み込めませんでした。';
     return;
@@ -86,7 +119,7 @@ async function openSettings() {
       status.textContent = '設定を保存しました。';
       refreshSpeakers();
     } catch {
-      status.textContent = '設定を保存できませんでした。入力内容と設定ファイルの書き込み権限を確認してください。';
+      status.textContent = '設定を保存できませんでした。入力内容、再生デバイスの接続、設定ファイルの書き込み権限を確認してください。';
     } finally {
       saveButton.disabled = false;
     }

@@ -25,11 +25,14 @@ test('migrates supported legacy values and discards the old shell command', asyn
   }}}));
   const config = await store.load();
   assert.equal(config.port, 50081);
-  assert.deepEqual(config.playing, {intervalTime: 75});
+  assert.deepEqual(config.playing, {intervalTime: 75, audioDevice: 'auto'});
   assert.deepEqual(config.voicevox, {address: '::1', port: 50022, speaker: 0, lock: 1, intervalTime: 1000, options: {outputStereo: true, pitchScale: -0.1}});
   await store.save(config);
   assert.deepEqual(await createSettingsStore(filename).load(), config);
   assert.doesNotMatch(await fs.readFile(filename, 'utf8'), /old player|"command"/);
+  config.playing.audioDevice = 'coreaudio/USB Audio';
+  await store.save(config);
+  assert.deepEqual(await createSettingsStore(filename).load(), config);
 });
 
 test('recovers from incomplete files and retains the valid parts of old settings', async t => {
@@ -58,6 +61,9 @@ test('rejects invalid settings and unknown fields before replacing the saved fil
     await assert.rejects(store.save({...config, voicevox: {...config.voicevox, address: host}}), TypeError);
   }
   await assert.rejects(store.save({...config, playing: {command: 'old player'}}), TypeError);
+  for (const audioDevice of ['help', 'coreaudio/USB\nAudio', '--ao=null', null]) {
+    await assert.rejects(store.save({...config, playing: {...config.playing, audioDevice}}), TypeError);
+  }
   await assert.rejects(store.save({...config, port: 100000}), TypeError);
   await assert.rejects(store.save({...config, voicevox: {...config.voicevox, lock: 0}}), TypeError);
   await assert.rejects(store.save({...config, voicevox: {...config.voicevox, options: {outputStereo: false, speedScale: []}}}), TypeError);
@@ -91,8 +97,9 @@ test('only the main settings page receives the narrow preload bridge', async () 
   assert.equal(exposed(trusted, '/', true), undefined);
   assert.equal(exposed(trusted, '/settings', true, []), undefined);
   const bridge = exposed(trusted, '/settings', true);
-  assert.deepEqual(Object.keys(bridge).sort(), ['read', 'save', 'speakers']);
+  assert.deepEqual(Object.keys(bridge).sort(), ['audioDevices', 'read', 'save', 'speakers']);
   assert.deepEqual(bridge.read(), ['nimos:settings:read']);
   assert.deepEqual(bridge.speakers(), ['nimos:settings:speakers']);
+  assert.deepEqual(bridge.audioDevices(), ['nimos:settings:audio-devices']);
   assert.deepEqual(bridge.save({port: 50081}), ['nimos:settings:save', {port: 50081}]);
 });

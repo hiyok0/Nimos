@@ -40,6 +40,11 @@ function numeric(value, min, max, integer = false) {
   if (Number.isFinite(n) && n >= min && n <= max && (!integer || Number.isInteger(n))) return n;
 }
 
+function isAudioDevice(value) {
+  return typeof value === 'string' && value.length <= 1024 && value !== 'help' &&
+    /^[a-z][a-z0-9_-]*(?:\/[^\x00-\x1f\x7f]+)?$/i.test(value);
+}
+
 function normalize(input, strict) {
   function group(value, keys, label) {
     if (strict && (!record(value) || Object.keys(value).some(key => !keys.includes(key)))) {
@@ -57,7 +62,8 @@ function normalize(input, strict) {
   }
 
   const root = group(input, ['port', 'playing', 'voicevox'], '設定');
-  const player = group(root.playing, ['intervalTime'], '再生設定');
+  const player = group(root.playing, ['intervalTime', 'audioDevice'], '再生設定');
+  const {audioDevice = 'auto'} = player;
   const engine = group(root.voicevox, ['address', 'port', 'speaker', 'lock', 'intervalTime', 'options'], 'VOICEVOX設定');
   const rawOptions = group(engine.options, ['outputStereo', ...Object.keys(optionRanges)], '音声設定');
   const stereo = rawOptions.outputStereo;
@@ -76,6 +82,7 @@ function normalize(input, strict) {
     port: field(numeric(root.port, 1024, 65535, true), 50080, '待受ポート'),
     playing: {
       intervalTime: field(numeric(player.intervalTime, 20, 60000, true), 500, '再生間隔'),
+      audioDevice: field(isAudioDevice(audioDevice) ? audioDevice : undefined, 'auto', '再生デバイス'),
     },
     voicevox: {
       address: field(hostname(engine.address), '127.0.0.1', 'VOICEVOXホスト'),
@@ -132,4 +139,4 @@ function createSettingsStore(filename) {
   return {load, save};
 }
 
-module.exports = {createSettingsStore, hostname, numeric, optionRanges};
+module.exports = {createSettingsStore, hostname, numeric, optionRanges, isAudioDevice};

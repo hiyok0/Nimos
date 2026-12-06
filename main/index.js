@@ -1,6 +1,6 @@
 const path = require('node:path');
 const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } = require('electron');
-const { createSettingsStore } = require('./settings');
+const { createSettingsStore, isAudioDevice } = require('./settings');
 const { createSpeech } = require('./speech');
 const { createWebApp, listenLocal, contactLinks } = require('./web');
 const { isSettingsSender, restrictNavigation } = require('./security');
@@ -35,7 +35,13 @@ async function start() {
   }
   handleSettings('nimos:settings:read', () => ({ settings, appVersion: version }));
   handleSettings('nimos:settings:speakers', () => speech.getSpeakers());
+  handleSettings('nimos:settings:audio-devices', () => speech.getAudioDevices());
   handleSettings('nimos:settings:save', async input => {
+    const device = input?.playing?.audioDevice;
+    if (device !== undefined && device !== 'auto' && device !== settings.playing.audioDevice &&
+        (!isAudioDevice(device) || !(await speech.getAudioDevices()).some(({id}) => id === device))) {
+      throw new TypeError('一覧から再生デバイスを選択してください。');
+    }
     settings = await store.save(input);
     return settings;
   });

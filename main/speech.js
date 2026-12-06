@@ -3,12 +3,13 @@ const { isIP } = require('node:net');
 const path = require('node:path');
 const { homedir } = require('node:os');
 const { accessSync, constants, readdirSync, statSync } = require('node:fs');
-const { spawn } = require('node:child_process');
-const { hostname, numeric, optionRanges } = require('./settings');
+const { execFile, spawn } = require('node:child_process');
+const { hostname, numeric, optionRanges, isAudioDevice } = require('./settings');
 
 const MAX_JOBS = 20;
 const MAX_AUDIO = 8 * 1024 * 1024;
 const MAX_JSON = 1024 * 1024;
+const PLAYER_OPTIONS = ['--no-config', '--load-scripts=no'];
 // Each slot owns at most one bounded audio response, including the player.
 const AUDIO_SLOTS = 8;
 
@@ -142,10 +143,32 @@ function findMacAppPlayer(applications) {
   return findExecutable(macAppDirectories(applications), 'mpv');
 }
 
-function play(audio, signal) {
+function parseAudioDevices(output) {
+  const devices = new Map();
+  for (const line of output.split(/\r?\n/)) {
+    const match = /^\s*'(.+?)'\s+\((.*)\)\s*$/.exec(line);
+    if (!match) continue;
+    const [, id, label] = match;
+    if (id !== 'auto' && isAudioDevice(id)) devices.set(id, { id, label: label || id });
+  }
+  return [...devices.values()];
+}
+
+function listAudioDevices(signal) {
+  return new Promise((resolve, reject) => {
+    execFile(findPlayer(), [...PLAYER_OPTIONS, '--audio-device=help'], {
+      shell: false, windowsHide: true, timeout: 4000, maxBuffer: 256 * 1024, killSignal: 'SIGKILL', signal
+    }, (failure, stdout) => {
+      if (failure) reject(error(503, '再生デバイス一覧を取得できませんでした。'));
+      else resolve(parseAudioDevices(stdout));
+    });
+  });
+}
+
+function play(audio, signal, device = 'auto') {
   return new Promise((resolve, reject) => {
     const player = spawn(findPlayer(), [
-      '--no-config', '--load-scripts=no', '--no-video', '--audio-display=no',
+      ...PLAYER_OPTIONS, `--audio-device=${device}`, '--no-video', '--audio-display=no',
       '--demuxer=lavf', '--demuxer-lavf-format=wav', '--', '-'
     ], {
       shell: false, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'],
@@ -189,6 +212,8 @@ function createSpeech(getSettings, { synthesizeAudio = synthesize, playAudio = p
   let jobs = [];
   let closed = false;
   let speakerRequest;
+  let deviceRequest;
+  const deviceController = new AbortController();
   let timer;
   let timerAt = 0;
   let nextSynthesis = 0;
@@ -215,7 +240,7 @@ function createSpeech(getSettings, { synthesizeAudio = synthesize, playAudio = p
       else {
         nextPlay = now + settings.playing.intervalTime;
         first.state = 'playing';
-        Promise.resolve().then(() => playAudio(first.audio, first.controller.signal))
+        Promise.resolve().then(() => playAudio(first.audio, first.controller.signal, settings.playing.audioDevice))
           .catch(() => { if (!first.controller.signal.aborted) onError('音声の再生に失敗しました。'); })
           .finally(() => { remove(first); pump(); });
       }
@@ -297,13 +322,19 @@ function createSpeech(getSettings, { synthesizeAudio = synthesize, playAudio = p
     }))) };
   }
 
+  function getAudioDevices() {
+    if (closed) return Promise.reject(error(503, '読み上げを終了しました。'));
+    return deviceRequest ??= listAudioDevices(deviceController.signal).finally(() => { deviceRequest = undefined; });
+  }
+
   function close() {
     closed = true;
     clear();
     speakerRequest?.controller.abort();
+    deviceController.abort();
   }
 
-  return { enqueue, clear, getSpeakers, getVoiceList, close };
+  return { enqueue, clear, getSpeakers, getVoiceList, getAudioDevices, close };
 }
 
-module.exports = { createSpeech, findMacAppPlayer };
+module.exports = { createSpeech, findMacAppPlayer, parseAudioDevices };

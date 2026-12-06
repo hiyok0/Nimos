@@ -6,7 +6,24 @@ const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { once } = require('node:events');
 const { setImmediate: nextTurn } = require('node:timers/promises');
-const { createSpeech, findMacAppPlayer } = require('../speech');
+const { createSpeech, findMacAppPlayer, parseAudioDevices } = require('../speech');
+
+test('parses mpv audio devices without treating labels as device IDs', () => {
+  const output = [
+    'List of detected audio devices:',
+    "  'auto' (Autoselect device)",
+    "  'coreaudio/USB Audio' (USB Audio (Headphones))",
+    "  'wasapi/{device-id}' (Speakers' output)",
+    "  'alsa/default' ()",
+    "  'help' (Invalid device)",
+    "  '--ao=null' (Invalid device)",
+  ].join('\r\n');
+  assert.deepEqual(parseAudioDevices(output), [
+    {id: 'coreaudio/USB Audio', label: 'USB Audio (Headphones)'},
+    {id: 'wasapi/{device-id}', label: "Speakers' output"},
+    {id: 'alsa/default', label: 'alsa/default'},
+  ]);
+});
 
 test('macOS mpv discovery checks both application roots and skips unusable bundles', { skip: process.platform === 'win32' }, t => {
   const temp = mkdtempSync(path.join(tmpdir(), 'nimos-mpv-'));
@@ -85,14 +102,15 @@ test('normal requests preserve speaker metadata, text, and configured and per-re
     }
   });
   const played = deferred();
-  const speech = createSpeech(() => state, { playAudio: audio => played.resolve(audio) });
+  state.playing.audioDevice = 'coreaudio/USB Audio';
+  const speech = createSpeech(() => state, { playAudio: (audio, _signal, device) => played.resolve({audio, device}) });
   t.after(speech.close);
   const [speakers, voices] = await Promise.all([speech.getSpeakers(), speech.getVoiceList()]);
   assert.equal(listRequests, 1);
   assert.equal(speakers[0].styles[0].id, 3);
   assert.deepEqual(voices.voiceList, [{ id: 3, kind: 'VOICEVOX', name: 'VOICEVOX：話者（標準）', alias: '' }]);
   speech.enqueue({ text: '音声 & テスト', speed: '125', tone: '100', volume: '80', voice: '4' });
-  assert.deepEqual(await played.promise, wave);
+  assert.deepEqual(await played.promise, {audio: wave, device: 'coreaudio/USB Audio'});
   assert.deepEqual(querySent, [{ text: '音声 & テスト', speaker: '4' }]);
   assert.deepEqual(synthesisSent, [{
     speedScale: 1.25, pitchScale: 0, volumeScale: 0.8, accent_phrases: [], outputStereo: false
