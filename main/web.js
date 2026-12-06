@@ -46,9 +46,10 @@ function createWebApp({ speech, getSettings, appName, version, versions, links }
   }
   app.disable('x-powered-by');
   app.use((req, res, next) => {
-    const port = req.socket.localPort;
+    const { localAddress, localPort } = req.socket;
     const host = req.get('host');
-    if (host !== '127.0.0.1:' + port && host !== 'localhost:' + port) return res.sendStatus(403);
+    if (host !== `${localAddress}:${localPort}` &&
+        !(localAddress === '127.0.0.1' && host === `localhost:${localPort}`)) return res.sendStatus(403);
     const origin = req.get('origin');
     if ((origin && origin !== 'http://' + host) || req.get('sec-fetch-site') === 'cross-site') {
       return res.sendStatus(403);
@@ -116,13 +117,13 @@ function createWebApp({ speech, getSettings, appName, version, versions, links }
 }
 
 // Bind the socket before selecting the port, so another process cannot take it in between.
-async function listenLocal(app, startPort) {
+async function listenWeb(app, startPort) {
   const server = http.createServer({ requestTimeout: 15000, headersTimeout: 10000 }, app);
   for (let port = startPort; port <= 65535; port++) {
     try {
       await new Promise((resolve, reject) => {
         server.once('error', reject);
-        server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(); });
+        server.listen(port, '0.0.0.0', () => { server.off('error', reject); resolve(); });
       });
       return server;
     } catch (error) {
@@ -133,4 +134,4 @@ async function listenLocal(app, startPort) {
   throw new Error('待受に使用できるポートがありません。');
 }
 
-module.exports = { createWebApp, listenLocal, contactLinks };
+module.exports = { createWebApp, listenWeb, contactLinks };

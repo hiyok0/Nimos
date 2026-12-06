@@ -2,7 +2,7 @@ const path = require('node:path');
 const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } = require('electron');
 const { createSettingsStore, isAudioDevice } = require('./settings');
 const { createSpeech } = require('./speech');
-const { createWebApp, listenLocal, contactLinks } = require('./web');
+const { createWebApp, listenWeb, contactLinks } = require('./web');
 const { isSettingsSender, restrictNavigation } = require('./security');
 
 async function start() {
@@ -15,7 +15,7 @@ async function start() {
   const web = createWebApp({
     speech, getSettings: () => settings, appName: app.name, version, versions: process.versions, links,
   });
-  const server = await listenLocal(web, settings.port);
+  const server = await listenWeb(web, settings.port);
   const origin = 'http://127.0.0.1:' + server.address().port;
   let window;
 

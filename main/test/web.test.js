@@ -1,7 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const { createWebApp, contactLinks, listenLocal } = require('../web');
+const { networkInterfaces } = require('node:os');
+const { createWebApp, contactLinks, listenWeb } = require('../web');
 
 function closeAfter(t, server) {
   t.after(() => new Promise(resolve => {
@@ -15,12 +16,12 @@ async function openApp(t, speech = {}) {
     speech, appName: 'Nimos', version: '0.1.0', versions: { node: '24' }, links: contactLinks('0.1.0'),
     getSettings: () => ({ voicevox: { address: 'test-engine.internal', speaker: 13 } })
   });
-  const server = await listenLocal(app, 0);
+  const server = await listenWeb(app, 0);
   closeAfter(t, server);
   const port = server.address().port;
-  function request(path, { method = 'GET', headers = {} } = {}) {
+  function request(path, { method = 'GET', headers = {}, hostname = '127.0.0.1' } = {}) {
     return new Promise((resolve, reject) => {
-      const req = http.request({ hostname: '127.0.0.1', port, path, method, headers, agent: false }, res => {
+      const req = http.request({ hostname, port, path, method, headers, agent: false }, res => {
         const chunks = [];
         res.on('data', chunk => chunks.push(chunk));
         res.on('error', reject);
@@ -118,12 +119,24 @@ test('the API accepts local origins and native clients and rejects unrelated ori
   assert.equal(accepted, 3);
 });
 
-test('an occupied preferred port selects the next available loopback port', async t => {
-  const occupied = await listenLocal((_req, res) => res.end(), 0);
+test('speech requests reach the API via a non-loopback IPv4 address', async t => {
+  const iface = Object.values(networkInterfaces()).flat().find(entry => entry.family === 'IPv4' && !entry.internal);
+  if (!iface) return t.skip('No non-loopback IPv4 interface');
+  let received;
+  const { request, port } = await openApp(t, { enqueue: query => { received = query.text; } });
+  const hostname = iface.address;
+  assert.equal((await request('/talk?text=lan', { hostname })).status, 200);
+  assert.equal(received, 'lan');
+  assert.equal((await request('/talk?text=blocked', { hostname, headers: { host: 'localhost:' + port } })).status, 403);
+  assert.equal(received, 'lan');
+});
+
+test('an occupied preferred port selects the next available port on all IPv4 interfaces', async t => {
+  const occupied = await listenWeb((_req, res) => res.end(), 0);
   closeAfter(t, occupied);
   const preferred = occupied.address().port;
-  const server = await listenLocal((_req, res) => res.end(), preferred);
+  const server = await listenWeb((_req, res) => res.end(), preferred);
   closeAfter(t, server);
-  assert.equal(server.address().address, '127.0.0.1');
+  assert.equal(server.address().address, '0.0.0.0');
   assert.ok(server.address().port > preferred);
 });
