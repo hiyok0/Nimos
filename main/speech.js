@@ -1,7 +1,8 @@
 const http = require('node:http');
 const { isIP } = require('node:net');
 const path = require('node:path');
-const { accessSync, constants, statSync } = require('node:fs');
+const { homedir } = require('node:os');
+const { accessSync, constants, readdirSync, statSync } = require('node:fs');
 const { spawn } = require('node:child_process');
 const { hostname, numeric, optionRanges } = require('./settings');
 
@@ -95,10 +96,26 @@ async function synthesize(job) {
   return audio;
 }
 
-function findPlayer() {
-  const directories = (process.env.PATH || '').split(path.delimiter);
-  if (process.platform === 'darwin') directories.unshift('/opt/homebrew/bin', '/usr/local/bin');
-  const name = process.platform === 'win32' ? 'mpv.exe' : 'mpv';
+function* macAppDirectories(applications) {
+  const bundle = 'mpv.app/Contents/MacOS';
+  for (const root of applications) yield path.join(root, bundle);
+
+  // SemVer 2.0.0, including optional prerelease and build identifiers.
+  const versioned = /^mpv-(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][\da-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][\da-zA-Z-]*))*)?(?:\+[\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*)?$/;
+  for (const root of applications) {
+    let entries;
+    try {
+      entries = readdirSync(root);
+    } catch {
+      continue;
+    }
+    for (const entry of entries.sort()) {
+      if (versioned.test(entry)) yield path.join(root, entry, bundle);
+    }
+  }
+}
+
+function findExecutable(directories, name) {
   for (const directory of directories) {
     if (!path.isAbsolute(directory)) continue;
     const candidate = path.join(directory, name);
@@ -106,10 +123,23 @@ function findPlayer() {
       accessSync(candidate, constants.X_OK);
       if (statSync(candidate).isFile()) return candidate;
     } catch {
-      // Continue searching the installed players on PATH.
+      // Continue searching the remaining candidates.
     }
   }
+}
+
+function findPlayer() {
+  const directories = (process.env.PATH || '').split(path.delimiter);
+  if (process.platform === 'darwin') directories.unshift('/opt/homebrew/bin', '/usr/local/bin');
+  const name = process.platform === 'win32' ? 'mpv.exe' : 'mpv';
+  const executable = findExecutable(directories, name) ??
+    (process.platform === 'darwin' ? findMacAppPlayer(['/Applications', path.join(homedir(), 'Applications')]) : undefined);
+  if (executable) return executable;
   throw error(503, 'mpv が見つかりません。');
+}
+
+function findMacAppPlayer(applications) {
+  return findExecutable(macAppDirectories(applications), 'mpv');
 }
 
 function play(audio, signal) {
@@ -276,4 +306,4 @@ function createSpeech(getSettings, { synthesizeAudio = synthesize, playAudio = p
   return { enqueue, clear, getSpeakers, getVoiceList, close };
 }
 
-module.exports = { createSpeech };
+module.exports = { createSpeech, findMacAppPlayer };

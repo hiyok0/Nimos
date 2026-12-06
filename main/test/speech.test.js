@@ -1,9 +1,39 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const path = require('node:path');
 const { once } = require('node:events');
 const { setImmediate: nextTurn } = require('node:timers/promises');
-const { createSpeech } = require('../speech');
+const { createSpeech, findMacAppPlayer } = require('../speech');
+
+test('macOS mpv discovery checks both application roots and skips unusable bundles', { skip: process.platform === 'win32' }, t => {
+  const temp = mkdtempSync(path.join(tmpdir(), 'nimos-mpv-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const system = path.join(temp, 'Applications');
+  const user = path.join(temp, 'User Home', 'Applications');
+  assert.equal(findMacAppPlayer([system, user]), undefined);
+
+  function install(root, version = '', mode = 0o755) {
+    const directory = path.join(root, version, 'mpv.app/Contents/MacOS');
+    mkdirSync(directory, { recursive: true });
+    const executable = path.join(directory, 'mpv');
+    writeFileSync(executable, '', { mode });
+    return executable;
+  }
+
+  const expected = [install(system), install(user), install(system, 'mpv-0.37.0'),
+    install(user, 'mpv-0.38.0-rc.1+build')];
+  install(system, 'mpv-0.0.1', 0o644);
+  install(system, 'mpv-0.0.2-01');
+  install(system, 'mpv-backup');
+  for (const executable of expected) {
+    assert.equal(findMacAppPlayer([system, user]), executable);
+    rmSync(executable);
+  }
+  assert.equal(findMacAppPlayer([system, user]), undefined);
+});
 
 function settings(port = 50021) {
   return {
