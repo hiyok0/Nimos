@@ -30,4 +30,28 @@ test('license page includes installed notices and escapes package metadata and t
   manifest.homepage = 'https://example.org/?a=1&b=2';
   fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify(manifest));
   assert.match(generateLicensePage(root), /href="https:\/\/example\.org\/\?a=1&amp;b=2"/);
+
+  const alias = path.join(tmp, 'alias');
+  fs.symlinkSync(root, alias, 'junction');
+  assert.equal(generateLicensePage(alias), generateLicensePage(root));
+});
+
+test('license generation rejects paths outside the allowed directories', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nimos-licenses-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const modules = path.join(root, 'node_modules');
+  const pkg = path.join(modules, 'example');
+  const lockfile = path.join(root, 'package-lock.json');
+  fs.mkdirSync(pkg, { recursive: true });
+
+  fs.writeFileSync(lockfile, JSON.stringify({ packages: { 'node_modules/../outside': {} } }));
+  assert.throws(() => generateLicensePage(root), /Invalid package location/);
+
+  fs.writeFileSync(lockfile, JSON.stringify({ packages: { 'node_modules/example': {} } }));
+  fs.symlinkSync(lockfile, path.join(pkg, 'package.json'), 'file');
+  assert.throws(() => generateLicensePage(root), /Invalid package file/);
+
+  fs.symlinkSync(root, path.join(modules, 'alias'), 'junction');
+  fs.writeFileSync(lockfile, JSON.stringify({ packages: { 'node_modules/alias': {} } }));
+  assert.throws(() => generateLicensePage(root), /Package is outside node_modules/);
 });

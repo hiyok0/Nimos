@@ -61,13 +61,14 @@ function renderPackage(directory) {
 
 function generateLicensePage(root) {
   const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
-  const modules = fs.realpathSync(path.join(root, 'node_modules'));
+  const realRoot = fs.realpathSync(root);
+  const modules = fs.realpathSync(path.join(realRoot, 'node_modules'));
   const sections = [];
   for (const location of Object.keys(lock.packages).sort()) {
     const entry = lock.packages[location];
     // Electron is a development dependency of Forge, but its runtime ships with Nimos.
     if (!location || (entry.dev && location !== 'node_modules/electron')) continue;
-    const directory = path.resolve(root, location);
+    const directory = path.resolve(realRoot, location);
     if (!isInside(modules, directory)) throw new Error(`Invalid package location: ${location}`);
     if (entry.optional && !fs.existsSync(directory)) continue;
     sections.push(renderPackage(readPackageDirectory(modules, directory)));
